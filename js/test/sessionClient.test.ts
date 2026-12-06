@@ -622,6 +622,29 @@ describe('refreshSession', () => {
         await expect(client.refreshSession('old-refresh')).resolves.toMatchObject({ok: true, token: 'new-access'});
     });
 
+    it('reads a token issued alone as one with no expiry and no refresh token', async () => {
+        const {client} = clientWith([{status: 200, body: {token: 'new-access'}}]);
+        await expect(client.refreshSession('old-refresh')).resolves.toEqual({
+            ok: true,
+            token: 'new-access',
+            expiresAt: null,
+            refreshToken: null,
+            raw: {token: 'new-access'}
+        });
+    });
+
+    it('reads a non-string expiry and a blank refresh token as absent', async () => {
+        const {client} = clientWith([
+            {status: 200, body: {token: 'new-access', expiresAt: 1700000000, refreshToken: ''}}
+        ]);
+        await expect(client.refreshSession('old-refresh')).resolves.toMatchObject({
+            ok: true,
+            token: 'new-access',
+            expiresAt: null,
+            refreshToken: null
+        });
+    });
+
     it('reports a spent or unknown refresh token as a refusal', async () => {
         const {client} = clientWith([{status: 401, body: {message: 'refresh token not recognised'}}]);
         await expect(client.refreshSession('spent')).resolves.toMatchObject({ok: false, status: 401});
@@ -960,6 +983,16 @@ describe('the three outcomes are kept apart', () => {
         expect(error).toBeInstanceOf(ServiceUnavailableError);
         expect((error as ServiceUnavailableError).status).toBe(200);
         expect((error as Error).message).toBe('the identity service answered HTTP 200 without a token');
+    });
+
+    it('UNAVAILABLE: a blank or non-string token, or one wrapped in an array, is not a renewed session', async () => {
+        for (const body of [{token: ''}, {token: 123}, {token: null}, {token: ['t']}, [TOKENS]]) {
+            const {client} = clientWith([{status: 200, body}]);
+            const error = await client.refreshSession('the-refresh-token').catch((caught: unknown) => caught);
+            expect(error).toBeInstanceOf(ServiceUnavailableError);
+            expect((error as ServiceUnavailableError).status).toBe(200);
+            expect((error as Error).message).toBe('the identity service answered HTTP 200 without a token');
+        }
     });
 
     it('UNAVAILABLE: a 5xx on refresh does not become "that session could not be renewed"', async () => {

@@ -696,6 +696,30 @@ class TestRefreshSession(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.token, "new-access")
 
+    def test_a_token_issued_alone_has_no_expiry_and_no_refresh_token(self):
+        with mock.patch(
+            "urllib.request.urlopen", return_value=_mock_response({"token": "new-access"})
+        ):
+            result = client().refresh_session("old-refresh")
+        self.assertEqual(
+            result,
+            LoginSuccess(
+                token="new-access",
+                expires_at=None,
+                refresh_token=None,
+                raw={"token": "new-access"},
+            ),
+        )
+
+    def test_a_non_string_expiry_and_a_blank_refresh_token_read_as_absent(self):
+        payload = {"token": "new-access", "expiresAt": 1700000000, "refreshToken": ""}
+        with mock.patch("urllib.request.urlopen", return_value=_mock_response(payload)):
+            result = client().refresh_session("old-refresh")
+        self.assertTrue(result.ok)
+        self.assertEqual(result.token, "new-access")
+        self.assertIsNone(result.expires_at)
+        self.assertIsNone(result.refresh_token)
+
     def test_a_spent_refresh_token_is_a_refusal(self):
         with mock.patch(
             "urllib.request.urlopen",
@@ -1127,6 +1151,27 @@ class TestTheThreeOutcomesAreKeptApart(unittest.TestCase):
         self.assertEqual(
             str(ctx.exception), "the identity service answered HTTP 200 without a token"
         )
+
+    def test_unavailable_a_blank_non_string_or_wrapped_token_is_not_a_renewed_session(self):
+        bodies = (
+            {"token": ""},
+            {"token": 123},
+            {"token": None},
+            {"token": ["t"]},
+            [TOKENS],
+        )
+        for body in bodies:
+            with self.subTest(body=body):
+                with mock.patch(
+                    "urllib.request.urlopen", return_value=_mock_response(body)
+                ):
+                    with self.assertRaises(ServiceUnavailableError) as ctx:
+                        client().refresh_session("the-refresh-token")
+                self.assertEqual(ctx.exception.status, 200)
+                self.assertEqual(
+                    str(ctx.exception),
+                    "the identity service answered HTTP 200 without a token",
+                )
 
     def test_unavailable_a_5xx_on_refresh_does_not_become_could_not_be_renewed(self):
         with mock.patch(
