@@ -271,6 +271,29 @@ describe('construction', () => {
         expect(calls[2]!.body).toEqual({refreshToken: 'the-old-refresh'});
     });
 
+    // The other half of the same rule. A configured Authorization (a gateway's
+    // own credential, say) is replaced only where a session is presented, and
+    // goes out untouched everywhere else, the probe included.
+    it('sends a configured Authorization as is on every call that presents no session', async () => {
+        const {client, calls} = clientWith([{status: 200, body: {...TOKENS, valid: true, username: 'alice'}}], {
+            headers: {Authorization: 'Basic gateway'}
+        });
+        await client.register('alice', 'correct-horse');
+        await client.login('alice', 'correct-horse');
+        await client.refreshSession('the-old-refresh');
+        await client.validateSession('the-access');
+        await client.logout('the-access');
+        await client.isReachable();
+        expect(calls.map((call) => call.headers['Authorization'])).toEqual([
+            'Basic gateway',
+            'Basic gateway',
+            'Basic gateway',
+            'Bearer the-access',
+            'Bearer the-access',
+            'Basic gateway'
+        ]);
+    });
+
     it('copies the headers and message fields it is given', async () => {
         const headers: Record<string, string> = {'X-Api-Key': 'k'};
         const messageFields = ['detail'];

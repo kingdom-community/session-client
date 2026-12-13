@@ -320,6 +320,33 @@ class TestConstruction(unittest.TestCase):
         # bearer credential a validate route would accept.
         self.assertEqual(json.loads(requests[2].data), {"refreshToken": "the-old-refresh"})
 
+    # The other half of the same rule. A configured Authorization (a gateway's
+    # own credential, say) is replaced only where a session is presented, and
+    # goes out untouched everywhere else, the probe included.
+    def test_a_configured_authorization_goes_as_is_on_every_call_presenting_no_session(self):
+        payload = dict(TOKENS, valid=True, username="alice")
+        with mock.patch(
+            "urllib.request.urlopen", return_value=_mock_response(payload)
+        ) as m:
+            c = client(headers={"Authorization": "Basic gateway"})
+            c.register("alice", "correct-horse")
+            c.login("alice", "correct-horse")
+            c.refresh_session("the-old-refresh")
+            c.validate_session("the-access")
+            c.logout("the-access")
+            c.is_reachable()
+        self.assertEqual(
+            [call[0][0].headers.get("Authorization") for call in m.call_args_list],
+            [
+                "Basic gateway",
+                "Basic gateway",
+                "Basic gateway",
+                "Bearer the-access",
+                "Bearer the-access",
+                "Basic gateway",
+            ],
+        )
+
     def test_copies_the_headers_and_message_fields_it_is_given(self):
         headers = {"X-Api-Key": "k"}
         message_fields = ["detail"]
